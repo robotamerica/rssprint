@@ -98,24 +98,27 @@ A split-pane interface. Left pane: article list grouped by feed. Right pane: ful
 |---|---|
 | `↑` / `↓` or `j` / `k` | Move cursor |
 | `Space` | Toggle article selected/deselected |
+| `o` | Open current article in browser |
+| `r` | Refresh all feeds |
 | `d` | Delete article from this session |
 | `a` | Select all articles |
 | `n` | Deselect all articles |
+| `t` | Cycle TUI theme (default → warm → cool) |
 | `f` | Open feed manager |
 | `Enter` | Build booklet from selected articles |
 | `q` / `Esc` | Quit |
 | `PgUp` / `PgDn` | Scroll list by page |
-
+ 
 ### Feed manager (`f`)
-
+ 
 | Key | Action |
 |---|---|
 | `a` | Add a new feed (prompts for name then URL) |
 | `d` | Delete highlighted feed |
 | `j` / `k` | Move cursor |
 | `q` | Return to article list |
-
-Changes save immediately to `~/.config/rssprint/feeds.json`. Substack feeds follow the pattern `publicationname.substack.com/feed`.
+ 
+Changes save immediately to `~/.config/rssprint/feeds.json`. When a feed is added, it is fetched immediately and its articles appear in the list without restarting. Substack feeds follow the pattern `publicationname.substack.com/feed`.
 
 ---
 

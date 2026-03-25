@@ -357,7 +357,7 @@ def input_box(stdscr, prompt, y, x, width, pair=1):
         stdscr.timeout(-1)
 
 
-def feed_manager_screen(stdscr, feeds):
+def feed_manager_screen(stdscr, feeds, fetch_fn=None):
     curses.curs_set(0)
     curses.start_color()
     curses.use_default_colors()
@@ -365,10 +365,11 @@ def feed_manager_screen(stdscr, feeds):
     curses.init_pair(3, curses.COLOR_YELLOW, -1)
     curses.init_pair(5, curses.COLOR_CYAN,   -1)
 
-    cursor   = 0
-    mode     = 'list'
-    new_name = ''
-    flash    = ''
+    cursor    = 0
+    mode      = 'list'
+    new_name  = ''
+    flash     = ''
+    added_new = False
 
     while True:
         h, w = stdscr.getmaxyx()
@@ -415,7 +416,7 @@ def feed_manager_screen(stdscr, feeds):
             stdscr.refresh()
             key = stdscr.getch()
             if key in (ord('q'), ord('Q'), 27):
-                return feeds
+                return feeds, added_new
             elif key in (curses.KEY_UP, ord('k')):
                 cursor = max(0, cursor - 1)
             elif key in (curses.KEY_DOWN, ord('j')):
@@ -464,8 +465,12 @@ def feed_manager_screen(stdscr, feeds):
                     result = 'https://' + result
                 feeds.append({'name': new_name, 'url': result})
                 save_feeds(feeds)
-                flash  = f'✓ Added: {new_name}  (restart to fetch articles)'
+                added_new = True
+                flash  = f'✓ Added: {new_name}  — fetching…'
                 cursor = len(feeds) - 1
+                if fetch_fn:
+                    new_items = fetch_fn(new_name, result)
+                    flash = f'✓ Added: {new_name}  ({len(new_items)} articles)'
             else:
                 flash = 'Cancelled.'
             mode = 'list'
@@ -541,6 +546,32 @@ def main_tui(stdscr, all_items, feeds):
 
     items  = list(all_items)
     rows   = rebuild_rows(items)
+    theme  = 0   # 0=default 1=warm 2=cool
+
+    def _apply_theme(s, t):
+        curses.start_color()
+        curses.use_default_colors()
+        if t == 0:   # default: white-on-black header, yellow flash, cyan bar
+            curses.init_pair(1, curses.COLOR_BLACK,  curses.COLOR_WHITE)
+            curses.init_pair(3, curses.COLOR_YELLOW, -1)
+            curses.init_pair(4, curses.COLOR_GREEN,  -1)
+            curses.init_pair(5, curses.COLOR_CYAN,   -1)
+            curses.init_pair(6, curses.COLOR_RED,    -1)
+        elif t == 1: # warm: black-on-yellow header, magenta flash, yellow bar
+            curses.init_pair(1, curses.COLOR_BLACK,  curses.COLOR_YELLOW)
+            curses.init_pair(3, curses.COLOR_MAGENTA,-1)
+            curses.init_pair(4, curses.COLOR_YELLOW, -1)
+            curses.init_pair(5, curses.COLOR_YELLOW, -1)
+            curses.init_pair(6, curses.COLOR_RED,    -1)
+        elif t == 2: # cool: black-on-cyan header, green flash, green bar
+            curses.init_pair(1, curses.COLOR_BLACK,  curses.COLOR_CYAN)
+            curses.init_pair(3, curses.COLOR_GREEN,  -1)
+            curses.init_pair(4, curses.COLOR_CYAN,   -1)
+            curses.init_pair(5, curses.COLOR_GREEN,  -1)
+            curses.init_pair(6, curses.COLOR_RED,    -1)
+        s.clearok(True)
+
+    _apply_theme(stdscr, theme)
     cursor = next((i for i, r in enumerate(rows) if r['type'] == 'item'), 0)
     offset = 0
     flash  = ''
@@ -647,7 +678,7 @@ def main_tui(stdscr, all_items, feeds):
             stdscr.attroff(curses.color_pair(3))
             flash = ''
 
-        kb = '  ↑/↓:move  spc:select  d:delete  a:all  n:none  f:feeds  ↵:print  q:quit'
+        kb = '  ↑/↓:move  spc:select  d:delete  a:all  n:none  o:open  r:refresh  f:feeds  t:theme  ↵:print  q:quit'
         stdscr.attron(curses.color_pair(5))
         try: stdscr.addstr(h - 1, 0, kb[:w].ljust(w))
         except: pass
@@ -699,18 +730,52 @@ def main_tui(stdscr, all_items, feeds):
         elif key in (ord('n'), ord('N')):
             for r in rows:
                 if r['type'] == 'item': r['selected'] = False
+        elif key in (ord('o'), ord('O')):
+            cur_row = rows[cursor] if cursor < len(rows) else None
+            if cur_row and cur_row['type'] == 'item':
+                link = cur_row['item'].get('link', '')
+                if link:
+                    open_file(link)
+                    flash = f'↗ Opened in browser'
+        elif key in (ord('r'), ord('R')):
+            flash = '↻ Refreshing all feeds…'
+            stdscr.attron(curses.color_pair(3))
+            try: stdscr.addstr(h - 2, 0, f'  {flash}'[:w].ljust(w))
+            except: pass
+            stdscr.attroff(curses.color_pair(3))
+            stdscr.refresh()
+            items = []
+            for feed in feeds:
+                items.extend(parse_feed(feed['name'], feed['url']))
+            rows = rebuild_rows(items)
+            cursor = min(cursor, max(0, len(rows) - 1))
+            while cursor > 0 and rows[cursor]['type'] == 'header': cursor -= 1
+            flash = f'↻ Refreshed — {len(items)} articles'
+        elif key in (ord('t'), ord('T')):
+            theme = (theme + 1) % 3
+            _apply_theme(stdscr, theme)
         elif key in (ord('f'), ord('F')):
             stdscr.timeout(-1)
             curses.curs_set(0)
             stdscr.clear()
             stdscr.refresh()
-            feeds = feed_manager_screen(stdscr, feeds)
+            feeds, added_new = feed_manager_screen(stdscr, feeds,
+                fetch_fn=lambda name, url: parse_feed(name, url))
             curses.curs_set(0)
             curses.noecho()
             stdscr.clearok(True)
             stdscr.clear()
+            # rebuild items: keep existing, add newly fetched for added feeds
             feed_names_set = {f['name'] for f in feeds}
             items = [i for i in items if i['feed'] in feed_names_set]
+            if added_new:
+                # fetch any feeds whose articles aren't in items yet
+                existing_feeds = {i['feed'] for i in items}
+                for feed in feeds:
+                    if feed['name'] not in existing_feeds:
+                        new_items = parse_feed(feed['name'], feed['url'])
+                        items.extend(new_items)
+                        flash = f'↻ Loaded {len(new_items)} articles from {feed["name"]}'
             rows  = rebuild_rows(items)
             cursor = min(cursor, max(0, len(rows) - 1))
             while cursor > 0 and rows[cursor]['type'] == 'header': cursor -= 1
